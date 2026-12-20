@@ -1,0 +1,6 @@
+{
+  "name": "clearvoice-dev",
+  "private": true,
+  "type": "module",
+  "description": "仅用于 Node 离线测试的模块类型声明，不参与扩展构建。"
+}

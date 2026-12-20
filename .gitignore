@@ -1,0 +1,25 @@
+# Python / PyInstaller
+service/build/
+service/dist/
+service/*.spec
+service/__pycache__/
+**/__pycache__/
+
+# Node dev only
+node_modules/
+
+# Test artifacts
+test/e2e-profile/
+test/out_*.wav
+test/test_noisy.wav
+test/edge_stderr.log
+test/edge_incognito_stderr.log
+test/resp_headers*.txt
+
+# 本地服务可执行文件：体积大，不进 git 历史，随 GitHub Releases 发布
+ClearVoiceService.exe
+
+# 第三方视频衍生素材与抓取元数据：不公开，仅在本地保留
+samples/acceptance/
+test/youtube/acceptance_mono.wav
+test/youtube/meta.json

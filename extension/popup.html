@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>清音 · 实时人声降噪</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>清音</h1>
+        <p>ClearVoice Studio<span id="incognitoTag" class="incognito-tag hidden"> · 隐身模式</span></p>
+      </div>
+    </div>
+    <button id="serviceBadge" class="badge badge-checking" type="button" title="点击重新检测本地服务">
+      <span class="dot"></span><span id="serviceText">检测中</span>
+    </button>
+  </header>
+
+  <div class="mode-switch" id="modeSwitch" role="tablist">
+    <button type="button" data-mode="live" class="active" role="tab">实时降噪</button>
+    <button type="button" data-mode="record" role="tab">录音导出</button>
+  </div>
+
+  <main>
+    <!-- ================= 实时降噪 ================= -->
+    <div id="livePanel" class="mode-panel">
+      <section class="card">
+        <div class="card-title">声源</div>
+        <div class="segmented" id="liveSourceSwitch" role="tablist">
+          <button type="button" data-live-source="tab" class="active" role="tab">当前标签页</button>
+          <button type="button" data-live-source="mic" role="tab">麦克风</button>
+        </div>
+        <select id="liveDeviceSelect" class="select hidden" title="选择麦克风设备"></select>
+        <p class="source-hint" id="liveSourceHint">接管当前标签页音频，边看边降噪。</p>
+      </section>
+
+      <section class="card">
+        <div class="settings-row">
+          <label class="setting-label" for="liveEngine">降噪引擎</label>
+          <select id="liveEngine" class="select select-inline">
+            <option value="rnnoise">人声优先</option>
+            <option value="dsp">低延迟</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label class="setting-label" for="liveStrength">降噪强度</label>
+          <select id="liveStrength" class="select select-inline">
+            <option value="light">轻度</option>
+            <option value="medium" selected>标准</option>
+            <option value="strong">强力</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <span class="setting-label">人声增强</span>
+          <label class="switch">
+            <input type="checkbox" id="liveVocalFocus" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="settings-row volume-row">
+          <span class="setting-label">输出音量</span>
+          <div class="volume-control">
+            <input type="range" id="liveVolume" min="0" max="150" step="1" value="100" aria-label="输出音量">
+            <span class="volume-label" id="liveVolumeLabel">100%</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="record-card live-card">
+        <div class="meter" aria-hidden="true">
+          <div class="meter-fill" id="liveMeterFill"></div>
+        </div>
+        <button id="liveBtn" class="record-btn" type="button" aria-label="开启实时降噪">
+          <span class="record-inner">
+            <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 3v8"/>
+              <path d="M6.3 6.3a8 8 0 1 0 11.4 0"/>
+            </svg>
+          </span>
+        </button>
+        <div class="timer" id="liveTimer">未运行</div>
+        <p class="hint" id="liveHint">点击开启；可关闭弹窗，降噪持续生效</p>
+      </section>
+
+      <p class="latency-note" id="liveLatencyNote">实时处理延迟约 10–20ms；降噪期间标签页声音由清音接管输出。</p>
+    </div>
+
+    <!-- ================= 录音导出 ================= -->
+    <div id="recordPanel" class="mode-panel hidden">
+      <section class="card">
+        <div class="card-title">声源</div>
+        <div class="segmented" id="sourceSwitch" role="tablist">
+          <button type="button" data-source="mic" class="active" role="tab">麦克风</button>
+          <button type="button" data-source="tab" role="tab">当前标签页</button>
+        </div>
+        <select id="deviceSelect" class="select" title="选择麦克风设备"></select>
+        <p class="source-hint" id="sourceHint">使用默认麦克风录音，不会回放以免啸叫。</p>
+      </section>
+
+      <section class="card">
+        <div class="settings-row">
+          <label class="setting-label" for="strength">降噪强度</label>
+          <select id="strength" class="select select-inline">
+            <option value="light">轻度</option>
+            <option value="medium" selected>标准</option>
+            <option value="strong">强力</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <span class="setting-label">人声增强</span>
+          <label class="switch">
+            <input type="checkbox" id="vocalFocus" checked>
+            <span class="slider"></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="record-card">
+        <div class="meter" aria-hidden="true">
+          <div class="meter-fill" id="meterFill"></div>
+        </div>
+        <button id="recordBtn" class="record-btn" type="button" aria-label="开始录音">
+          <span class="record-inner">
+            <svg id="recordIcon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+            </svg>
+          </span>
+        </button>
+        <div class="timer" id="timer">00:00</div>
+        <p class="hint" id="hint">点击开始录音，停止后调用本地服务深度降噪</p>
+      </section>
+
+      <section class="card result-card hidden" id="resultCard">
+        <div class="result-head">
+          <h2>处理完成</h2>
+          <span class="tag" id="engineTag">本地服务</span>
+        </div>
+        <audio id="player" controls preload="metadata"></audio>
+        <p class="result-meta" id="resultMeta"></p>
+        <div class="result-actions">
+          <button id="downloadBtn" class="btn btn-primary" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 20h16"/></svg>
+            下载 WAV
+          </button>
+          <button id="reprocessBtn" class="btn btn-ghost" type="button">重新处理</button>
+          <button id="clearBtn" class="btn btn-icon" type="button" title="清除结果">✕</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <span>本地服务 <code>127.0.0.1:8765</code></span>
+    <button id="refreshService" class="link" type="button">重新检测</button>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

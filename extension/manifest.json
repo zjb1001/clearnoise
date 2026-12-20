@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "清音 · 实时人声降噪",
+  "short_name": "清音",
+  "version": "1.2.0",
+  "description": "清音 ClearVoice：对当前标签页或麦克风做在线实时人声降噪（RNNoise / 低延迟双引擎），边看边听；也可录音后调用本地 exe 深度降噪并导出 WAV。",
+  "minimum_chrome_version": "116",
+  "incognito": "split",
+  "permissions": [
+    "offscreen",
+    "tabCapture",
+    "activeTab",
+    "storage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "清音 · 实时人声降噪",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
