@@ -205,15 +205,19 @@ def start_service(exe: str, port: int, log_path: str, timeout: float):
     return proc, f"{timeout:.0f} 秒内 /health 未就绪"
 
 
-def listening_pids(port: int) -> list[int]:
-    """用 netstat 找出正在监听该端口的进程号（仅 Windows 返回非空）。"""
+def listening_pids(port: int) -> list[int] | None:
+    """用 netstat 找出正在监听该端口的进程号（仅 Windows 支持）。
+
+    返回 [] 表示 netstat 正常执行且没有该端口的 LISTENING 行（端口已释放）；
+    返回 None 表示无法判断（非 Windows 平台，或 netstat 执行失败）。
+    """
     if sys.platform != "win32":
-        return []
+        return None
     try:
         out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True,
                              check=True, timeout=15).stdout
     except (subprocess.SubprocessError, OSError):
-        return []
+        return None
     pids = []
     for line in out.splitlines():
         parts = line.split()
@@ -227,8 +231,39 @@ def listening_pids(port: int) -> list[int]:
     return pids
 
 
+# stop_service 结束时记录的「端口占用者」快照：{标签: 最近一次 netstat 查到的
+# 监听进程号列表；None 表示 netstat 未能给出结论}。供结尾打印日志尾部时说明原因。
+LAST_PORT_HOLDERS: dict[str, list[int] | None] = {}
+
+
+def wait_port_free_by_netstat(port: int, seconds: float = 10.0) -> tuple[bool, list[int] | None]:
+    """以 netstat 的 LISTENING 行为准等待端口释放（进程退出后的唯一判据）。
+
+    返回 (是否已释放, 最近一次查到的监听进程号列表或 None)。
+    netstat 不可用（非 Windows / 执行失败）时退回连接探测，避免在
+    不支持 netstat -ano 的平台上永远等不到「已释放」。
+    """
+    holders: list[int] | None = None
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        holders = listening_pids(port)
+        if holders == []:
+            return True, holders
+        if holders is None and not port_in_use(port):
+            return True, holders
+        time.sleep(0.25)
+    return False, holders
+
+
 def stop_service(proc, port: int, label: str) -> bool:
-    """按进程号结束自己启动的进程，并确认端口已释放。返回端口是否已释放。"""
+    """按进程号结束自己启动的进程，并确认端口已释放。返回端口是否已释放。
+
+    判据分两段：进程还活着时用连接探测；进程退出（proc.wait() 返回）之后，
+    端口是否释放一律以 netstat 里有没有该端口的 LISTENING 行为准，不再用
+    连接探测——连接探测会被残留的 TIME_WAIT/半开连接或第三方进程的瞬时
+    占用干扰，此前出现过停止成功却偶发误报「端口未释放」的情况。
+    """
+    holders: list[int] | None = None
     released = False
     try:
         if proc is not None and proc.poll() is None:
@@ -239,34 +274,32 @@ def stop_service(proc, port: int, label: str) -> bool:
                 print(f"[警告] {label} 未响应 terminate，改用 kill（pid={proc.pid}）")
                 proc.kill()
                 proc.wait(timeout=10)
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            if not port_in_use(port):
-                released = True
-                break
-            time.sleep(0.25)
-        # PyInstaller onefile 的引导进程会再拉起真正的服务子进程，
-        # terminate/kill 只结束引导进程本身。端口未释放时，用 netstat 找到
-        # 占用端口的进程号，按进程号（含子树）强制结束，绝不按进程名批量清理。
+        # 到这里进程已退出：以 netstat 的 LISTENING 行为准确认端口释放
+        released, holders = wait_port_free_by_netstat(port)
+        # 引导进程（如 PyInstaller onefile）退出后仍可能留下占着端口的子进程；
+        # 端口仍被监听时，按 netstat 查到的进程号（含子树）强制结束，
+        # 绝不按进程名批量清理。
         if not released:
-            for pid in listening_pids(port):
+            for pid in holders or []:
                 print(f"[提示] {label} 端口 {port} 由 pid={pid} 占用，按进程号强制结束进程树")
                 if sys.platform == "win32":
                     subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
                                    capture_output=True, check=False)
                 else:
                     os.kill(pid, 9)
-            deadline = time.time() + 10
-            while time.time() < deadline:
-                if not port_in_use(port):
-                    released = True
-                    break
-                time.sleep(0.25)
+            released, holders = wait_port_free_by_netstat(port)
         if not released:
-            print(f"[错误] {label} 停止后端口 {port} 仍被占用")
+            if holders:
+                print(f"[错误] {label} 停止后端口 {port} 仍被 pid={holders} 监听")
+            else:
+                # released=False 且 holders 为空只可能是 netstat 持续失败：
+                # netstat 正常时要么给出 LISTENING 行、要么给出空列表（已释放）
+                print(f"[错误] {label} 停止后端口 {port} 的释放状态无法确认"
+                      f"（netstat 持续失败，且连接探测显示端口仍可连接，占用者未知）")
     finally:
         if proc is not None:
             print(f"[清理] {label} pid={proc.pid} 已停止")
+    LAST_PORT_HOLDERS[label] = holders
     return released
 
 
@@ -441,7 +474,7 @@ def check_parity(port: int, serial: dict) -> None:
 
 
 def check_vocal_focus_off(port: int) -> None:
-    """检查 9：vocalFocus=0 仍正常返回，形状正确。"""
+    """检查 9：vocalFocus=0 仍正常返回，形状正确；并与 Python 版参考逐样本对齐。"""
     with open(os.path.join(TESTDATA, "parity_48k.wav"), "rb") as f:
         wav = f.read()
     n_in, sr_in = decode_wav(wav)
@@ -456,6 +489,28 @@ def check_vocal_focus_off(port: int) -> None:
     except Exception as err:  # noqa: BLE001
         ok, detail = False, f"异常: {err!r}"
     record("9 vocalFocus=0", ok, detail)
+
+    # vocalFocus=0 的输出与 Python 版参考 parity_48k_medium_vfoff.wav 逐样本对齐
+    label = "9 vocalFocus=0 对齐 parity_48k_medium_vfoff"
+    try:
+        with open(os.path.join(TESTDATA, "parity_48k_medium_vfoff.wav"), "rb") as f:
+            ref, ref_sr = decode_wav(f.read())
+        status, _, body = post_denoise(port, wav, {"strength": "medium", "vocalFocus": "0"})
+        ok = status == 200
+        detail = f"状态码 {status}" if not ok else ""
+        if ok:
+            got, got_sr = decode_wav(body)
+            if got_sr != ref_sr or len(got) != len(ref):
+                ok, detail = False, f"形状不符 sr={got_sr} len={len(got)} 期望 sr={ref_sr} len={len(ref)}"
+            else:
+                maxd, rms = compare_lsb(got, ref)
+                if maxd > 2 or rms > 0.35:
+                    ok, detail = False, f"max|diff|={maxd} RMS={rms:.3f}（要求 <=2 / <=0.35）"
+                else:
+                    detail = f"max|diff|={maxd} RMS={rms:.3f}"
+    except Exception as err:  # noqa: BLE001
+        ok, detail = False, f"异常: {err!r}"
+    record(label, ok, detail)
 
 
 def check_engine_demucs(port: int, serial: dict) -> None:
@@ -714,6 +769,13 @@ def main() -> int:
         if not ok:
             print(f"  FAIL {name}  | {detail}")
     if failed or not cleanup_ok:
+        # 打印日志尾部前先写明触发原因：哪几项 FAIL，或端口被哪些进程占用
+        reasons = [f"FAIL {name}（{detail}）" for name, ok, detail in results if not ok]
+        for lbl, holders in LAST_PORT_HOLDERS.items():
+            if holders:
+                reasons.append(f"端口未释放：{lbl} 仍被 pid={holders} 监听")
+        if reasons:
+            print(">>> 打印服务日志尾部的触发原因：" + "；".join(reasons))
         print_log_tail(log_path)
         return 1
     return 0

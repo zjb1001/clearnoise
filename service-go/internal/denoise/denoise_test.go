@@ -403,11 +403,11 @@ func TestParityWithPython(t *testing.T) {
 		{"parity_48k", "strong", "", 600000, 30000, true},
 		{"parity_22050", "medium", "", 600000, 30000, true},
 		{"parity_16k", "medium", "", 600000, 30000, true},
-		{"parity_chunked", "medium", "", 30000, 30000, true}, // 多分块路径
-		{"parity_8bit", "medium", "", 600000, 30000, true},   // 8-bit 无符号 PCM 解码
-		{"parity_24bit", "medium", "", 600000, 30000, true},  // 24-bit PCM 解码
-		{"parity_32bit", "medium", "", 600000, 30000, true},  // 32-bit PCM 解码
-		{"parity_stereo", "medium", "", 600000, 30000, true}, // 立体声降混
+		{"parity_chunked", "medium", "", 30000, 30000, true},     // 多分块路径
+		{"parity_8bit", "medium", "", 600000, 30000, true},       // 8-bit 无符号 PCM 解码
+		{"parity_24bit", "medium", "", 600000, 30000, true},      // 24-bit PCM 解码
+		{"parity_32bit", "medium", "", 600000, 30000, true},      // 32-bit PCM 解码
+		{"parity_stereo", "medium", "", 600000, 30000, true},     // 立体声降混
 		{"parity_48k", "medium", "_vfoff", 600000, 30000, false}, // vocalFocus=false
 	}
 	for _, tc := range cases {
