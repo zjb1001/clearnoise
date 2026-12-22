@@ -25,7 +25,7 @@
 
 ## 功能特性
 
-- **实时双引擎 + 离线 exe**：RNNoise 人声优先 / 低延迟 DSP / 本地离线深度降噪。
+- **实时双引擎 + 离线 exe**：RNNoise 人声优先 / 低延迟 DSP / 本地离线深度降噪（Go 实现的单文件本地服务，约 6 MB，不依赖 Python）。
 - **三档强度**：轻度 / 标准 / 强力，映射为 RNNoise 湿声 75% / 95% / 100%，实时生效。
 - **人声增强**：提高语音隔离比例，进一步压制非语音成分；关闭时保留更多自然底噪。
 - **输出音量**：0–150%，适合不同片源音量。
@@ -56,7 +56,7 @@
 
 ### 3.（可选）启动本地服务
 
-仅「录音导出」模式需要。双击 **`start-service.bat`**（或直接双击 `ClearVoiceService.exe`），保持窗口运行。`ClearVoiceService.exe` 不提交进仓库：使用 Releases 中的完整包，或按下方「重新构建 exe」自行生成。
+仅「录音导出」模式需要。双击 **`start-service.bat`**（或直接双击 `ClearVoiceService.exe`），保持窗口运行。`ClearVoiceService.exe` 用 Go 编译成单个文件，约 6 MB，启动不到 1 秒，不需要安装 Python。它不提交进仓库：使用 Releases 中的完整包，或按下方「构建 exe」自行生成。
 
 ```
 ========================================================
@@ -97,13 +97,19 @@ ClearVoice/
 │   │   ├── spectral-denoise.js    流式 STFT 降噪 DSP（可在 Node 中测试）
 │   │   └── wav.js                 WAV 编码 / 归一化
 │   └── icons/
-├── service/                       本地离线降噪服务源码
+├── service-go/                    本地服务的 Go 实现（默认发布）
+│   ├── cmd/clearvoice-service/        入口：main、Windows 控制台代码页
+│   ├── internal/denoise/              离线降噪算法（移植自 service/denoise_audio.py）、单元测试、对齐参考数据
+│   ├── internal/server/               HTTP 接口、内嵌状态页
+│   ├── vendor/                        依赖只有 FFT 库 gonum
+│   └── build_exe.bat                  构建 Go 版 ClearVoiceService.exe
+├── service/                       Python 版本地服务源码（可选，需要 Demucs 时从源码运行）
 │   ├── app.py                     Flask HTTP API
-│   ├── denoise_audio.py           离线降噪算法
+│   ├── denoise_audio.py           离线降噪算法（Go 版的移植来源与对齐基准）
 │   ├── requirements.txt
-│   ├── build_exe.bat              重新构建 exe
+│   ├── build_exe.bat              用 PyInstaller 打包 Python 版（约 84 MB）
 │   └── run_service_dev.bat        源码启动
-├── ClearVoiceService.exe          已构建的本地服务（约 84 MB；不随仓库提交，见 Releases）
+├── ClearVoiceService.exe          构建产物（约 6 MB；不随仓库提交，见 Releases）
 ├── start-service.bat / stop-service.bat
 ├── docs/                          技术方案、测试报告、截图
 ├── test/                          自动化测试与素材
@@ -128,6 +134,8 @@ ClearVoice/
 ```
 
 实时降噪默认使用 **RNNoise**（语音专用神经网络）：按 480 样本（10ms）分帧处理，非语音段会直接压到静音，语音段保留原始音色。RNNoise 自身有约 20ms 延迟，干湿混合时会把干声延迟 960 样本对齐，避免相位抵消。选择「低延迟」时改用内置的 decision-directed Wiener STFT（512 点 FFT / 128 hop，延迟约 8ms），噪声大时可能有轻微谱伪影。
+
+录音模式调用的本地服务用 Go 实现，源码在 `service-go/`。降噪算法（`service-go/internal/denoise`）按 Python 版 `service/denoise_audio.py`（noisereduce 的非平稳谱门限）逐项移植；对齐测试用的参考数据由 Python 版生成，测试保证两者输出逐样本一致（最大偏差 1 个 16-bit 量化步长）。Python 版源码保留在 `service/`，需要 Demucs 人声分离时从源码运行。
 
 ### 引擎演进（v1.1.1 → v1.2.0）
 
@@ -161,8 +169,9 @@ ClearVoice/
 ### `GET /health`
 
 ```json
-{"ok":true,"service":"ClearVoiceService","app":"清音 ClearVoice","version":"1.0.0",
- "engine":"spectral","noisereduce":true,"demucs":false,"maxUploadMB":200,"port":8765}
+{"app":"清音 ClearVoice","demucs":false,"engine":"spectral","implementation":"go",
+ "maxUploadMB":200,"noisereduce":false,"ok":true,"port":8765,
+ "service":"ClearVoiceService","version":"1.0.0"}
 ```
 
 ### `POST /api/denoise`
@@ -174,7 +183,7 @@ ClearVoice/
 | `file` | WAV 文件 | 必填，PCM WAV，≤ 200 MB |
 | `strength` | `light` / `medium` / `strong` | 默认 `medium` |
 | `vocalFocus` | `1` / `0` | 默认 `1` |
-| `engine` | `auto` / `spectral` / `demucs` | 默认 `auto`；`demucs` 需自行安装 |
+| `engine` | `auto` / `spectral` / `demucs` | 默认 `auto`。`demucs` 只有从源码运行的 Python 版服务（且已安装）才支持；Go 版一律按 `spectral` 处理 |
 
 成功返回 `audio/wav`，并带 `X-Engine` / `X-Processing-Ms` / `X-Duration-Sec` / `X-Sample-Rate` 响应头。
 
@@ -185,7 +194,17 @@ curl -F "file=@recording.wav" -F "strength=medium" -F "vocalFocus=1" \
 
 ## 从源码运行与构建
 
-### 源码启动服务
+### 构建 exe（Go）
+
+`ClearVoiceService.exe` 用 Go 编译成单个文件，约 6 MB，运行时不需要 Python。需要 Go 1.25.9 或更新的版本（<https://go.dev/dl/>）。源码在 `service-go/`，唯一的依赖是 FFT 库 gonum，已放在 `service-go/vendor/`，构建不需要联网。
+
+```bat
+service-go\build_exe.bat
+```
+
+等价命令是在 `service-go` 目录执行 `go build -trimpath -buildvcs=false -ldflags="-s -w" -o ..\ClearVoiceService.exe ./cmd/clearvoice-service`。产物在仓库根目录。
+
+### 用 Python 源码运行服务（可选）
 
 ```bat
 cd service
@@ -193,15 +212,15 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-或双击 `service\run_service_dev.bat`。
+或双击 `service\run_service_dev.bat`。HTTP 接口与 Go 版相同，另外支持下面「Demucs 人声分离」一节的 `engine=demucs`。
 
-### 重新构建 exe
+### 用 PyInstaller 打包 Python 版（可选）
 
 ```bat
 service\build_exe.bat
 ```
 
-脚本安装依赖与 PyInstaller，产物复制到产品根目录。构建排除可选的 `demucs/torch/matplotlib`，体积约 84 MB。
+脚本安装依赖与 PyInstaller，产物复制到产品根目录，约 84 MB。只在需要分发改过的 Python 版算法时使用；一般情况请用上面的 Go 版构建。
 
 ### 自动化测试
 
@@ -216,6 +235,11 @@ test\run_tests.bat
 - `test/rt_denoise_test.mjs`：实时 STFT DSP 的离线流式验证（需 Node.js）。
 - `test/e2e_extension.py`：headless Edge 假麦克风，验证实时降噪启动 / 调参 / 关闭弹窗继续 / 录音导出全链路。
 - `test/incognito_test.py`：开启测试 profile 的隐身授权，在真实隐身上下文验证 popup 与实时降噪。
+- `go test ./...`（在 `service-go` 目录执行）：Go 版本地服务的单元测试（需已安装 Go），其中 `TestParityWithPython` 用 Python 版的输出做逐样本对齐。
+- `test/go_service_test.py`：启动真实的 `ClearVoiceService.exe`，通过 HTTP 把整套接口走一遍，并与 Python 版的输出比对。
+- `test/make_go_golden.py`：重新生成对齐用的参考数据。只有 Python 版算法或依赖版本变化时才需要；`--check` 只校验不覆盖。
+
+`test\run_tests.bat` 会按本机是否装有 Go、是否已构建 exe 来决定执行哪些步骤。
 
 实测数据见 [docs/测试报告.md](docs/测试报告.md)。
 
@@ -227,7 +251,7 @@ test\run_tests.bat
 python -m pip install demucs soundfile
 ```
 
-用源码运行服务（当前 84 MB 的 exe 未打包 torch），请求时传 `engine=demucs`。首次使用会下载模型，CPU 处理较慢。插件录音模式固定请求 `auto`，安装 demucs 后服务会自动优先使用。
+Go 版本地服务和 PyInstaller 打包的 Python 版都不包含 Demucs，`engine=demucs` 会按 `spectral` 处理。需要人声分离时，按上面「用 Python 源码运行服务」启动 Python 版，请求时传 `engine=demucs`。首次使用会下载模型，CPU 处理较慢。插件录音模式固定请求 `auto`，Python 版服务在安装 demucs 后会自动优先使用。
 
 ## 常见问题
 
@@ -238,9 +262,8 @@ python -m pip install demucs soundfile
 | 音画轻微不同步 | 实时链路有约 10–20ms 延迟，一般不可感知；对音画同步极敏感的片源可暂停实时降噪。 |
 | 麦克风模式啸叫 | 必须佩戴耳机；不要用外放。 |
 | 徽标显示「本地服务未连接」 | 只影响录音导出；实时降噪不受影响。需要深度降噪时双击 `start-service.bat`。 |
-| 首次启动 exe 约 3–8 秒 | PyInstaller onefile 解压，属正常现象。 |
 | 下载没有反应 | 会弹出「另存为」对话框；检查下载拦截。 |
-| 杀毒软件误报 exe | PyInstaller 单文件程序常见误报，可添加信任或从源码构建。 |
+| 杀毒软件误报 exe | Go 版是普通的原生程序，少见误报；如果用的是 PyInstaller 打包的 Python 版（`service\build_exe.bat`），单文件程序常见误报，可添加信任或改用 Go 版。 |
 | 隐身模式不能用 | 需在扩展详情页打开「允许在隐身模式下运行」，浏览器不允许插件自行授权。 |
 | 端口被占用 | 先运行 `stop-service.bat`；仍占用时用 `netstat -ano` 找到 8765 对应的 PID 并结束。 |
 | 处理后仍觉得噪声明显/发闷 | 先对比 `samples/` 下的输入/RNNoise/DSP；人声优先更干净，低延迟更自然。仍不理想时切换强度或引擎，并反馈具体片源。 |
@@ -260,7 +283,8 @@ python -m pip install demucs soundfile
 
 - Windows 11 + Microsoft Edge 158（Chromium 内核，headless 自动化）。
 - 实时 DSP：Node 18 离线流式验证。
-- 服务端：Windows Python 3.10、Flask 3、noisereduce 3.0.3。
+- 本地服务：Go 1.27.5 构建（要求 1.25.9 及以上），产物为约 6 MB 的单文件；降噪输出与 Python 版逐样本对齐。
+- Python 版服务端：Windows Python 3.10、Flask 3、noisereduce 3.0.3。
 - 隐身模式：真实隐身上下文（`Target.createBrowserContext`）验证通过。
 - 插件使用标准 Manifest V3 API，要求 Chrome/Edge 116+。
 

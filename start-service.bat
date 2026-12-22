@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if not exist "ClearVoiceService.exe" (
   echo [ERROR] ClearVoiceService.exe not found.
-  echo Build it with: service\build_exe.bat
+  echo Build it with: service-go\build_exe.bat
   pause
   exit /b 1
 )
