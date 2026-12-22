@@ -1,0 +1,2 @@
+# Go 源码固定 LF 换行：gofmt 会把 CRLF 文件判为未格式化
+*.go text eol=lf

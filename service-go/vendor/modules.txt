@@ -1,0 +1,4 @@
+# gonum.org/v1/gonum v0.18.0
+## explicit; go 1.25.9
+gonum.org/v1/gonum/dsp/fourier
+gonum.org/v1/gonum/dsp/fourier/internal/fftpack
